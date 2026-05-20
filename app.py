@@ -25,7 +25,7 @@ class Session:
     tooth_number: int
     cavity_class: int
     duration_min: int
-    posture_score: int
+    posture_score: float
     avg_risk_duration_sec: float
     neck_risk: int
     back_risk: int
@@ -70,23 +70,26 @@ def cavity_label(cavity_class: int) -> str:
 
 
 def calculate_posture_score(
+        
     neck_risk: int,
     back_risk: int,
     shoulder_risk: int,
     handpiece_deviation: int,
     avg_risk_duration_sec: float,
-) -> int:
+) -> float:
     penalty = (
         neck_risk * 1.5
         + back_risk * 1.5
-        + shoulder_risk
-        + handpiece_deviation
+        + shoulder_risk * 1.0
+        + handpiece_deviation * 1.0
         + avg_risk_duration_sec * 0.1
     )
-    return max(0, min(100, round(100 - penalty)))
+    raw_score = 100 - penalty
+    return max(0.0, min(100.0, round(raw_score, 1)))
+  
 
 
-def score_grade(posture_score: int) -> str:
+def score_grade(posture_score: int|float) -> str:
     if posture_score >= 85:
         return "안정"
     if posture_score >= 70:
@@ -96,7 +99,7 @@ def score_grade(posture_score: int) -> str:
     return "고위험"
 
 
-def score_color(posture_score: int) -> str:
+def score_color(posture_score: int|float) -> str:
     if posture_score >= 85:
         return "#047857"
     if posture_score >= 70:
@@ -207,6 +210,13 @@ def seed_sample_data(path: Path = DATA_PATH) -> None:
 def numeric_values(rows: Iterable[dict[str, str]], key: str) -> list[int]:
     return [int(row[key]) for row in rows if str(row.get(key, "")).strip()]
 
+def score_values(rows: list[dict[str, str]]) -> list[float]:
+    return [
+        float(row["posture_score"])
+        for row in rows
+        if str(row.get("posture_score", "")).strip()
+    ]
+
 
 def sorted_sessions(rows: list[dict[str, str]]) -> list[dict[str, str]]:
     return sorted(rows, key=lambda row: row["date"])
@@ -220,9 +230,9 @@ def risk_totals(rows: list[dict[str, str]]) -> dict[str, int]:
 
 
 def group_average(rows: list[dict[str, str]], key: str) -> dict[str, float]:
-    grouped: dict[str, list[int]] = {}
+    grouped: dict[str, list[float]] = {}
     for row in rows:
-        grouped.setdefault(str(row[key]), []).append(int(row["posture_score"]))
+        grouped.setdefault(str(row[key]), []).append(float(row["posture_score"]))
     return {
         label: round(mean(values), 1)
         for label, values in sorted(grouped.items(), key=lambda item: item[0])
@@ -230,7 +240,7 @@ def group_average(rows: list[dict[str, str]], key: str) -> dict[str, float]:
 
 
 def score_average(rows: list[dict[str, str]]) -> float:
-    scores = numeric_values(rows, "posture_score")
+    scores = score_values(rows)
     return round(mean(scores), 1) if scores else 0
 
 
@@ -294,12 +304,12 @@ def weakest_group(rows: list[dict[str, str]], key: str) -> tuple[str, float]:
     return min(averages.items(), key=lambda item: item[1])
 
 
-def recent_delta(rows: list[dict[str, str]]) -> int:
+
+def recent_delta(rows: list[dict[str, str]]) -> float:
     ordered = sorted_sessions(rows)
     if len(ordered) < 2:
-        return 0
-    return int(ordered[-1]["posture_score"]) - int(ordered[-2]["posture_score"])
-
+        return 0.0
+    return float(ordered[-1]["posture_score"]) - float(ordered[-2]["posture_score"])
 
 def average_risk_duration(rows: list[dict[str, str]]) -> float:
     values = [float(row["avg_risk_duration_sec"]) for row in rows if str(row.get("avg_risk_duration_sec", "")).strip()]
@@ -360,7 +370,7 @@ def generate_insights(rows: list[dict[str, str]]) -> list[str]:
     weak_class, weak_class_score = weakest_group(rows, "cavity_class")
     delta = recent_delta(rows)
     latest = sorted_sessions(rows)[-1]
-    latest_score = int(latest["posture_score"])
+    latest_score = float(latest["posture_score"])
 
     trend_text = "최근 세션 점수가 직전보다 개선되었습니다." if delta > 0 else "최근 세션 점수가 직전보다 낮아졌습니다."
     if delta == 0:
@@ -376,13 +386,13 @@ def generate_insights(rows: list[dict[str, str]]) -> list[str]:
 
 
 def render_score_gauge(st, row: dict[str, str]) -> None:
-    score = int(row["posture_score"])
+    score = float(row["posture_score"])
     session_date = row["date"]
     color = score_color(score)
     grade = score_grade(score)
-    total_penalty = max(0, 100 - score)
+    total_penalty = round(max(0.0, 100.0 - score), 1)
     components = penalty_breakdown(row)
-    penalty_total = max(sum(value for _, value in components), 1)
+    penalty_total = round(max(sum(value for _, value in components), 1), 1)
     penalty_segments = []
     penalty_items = []
     for label, value in sorted(components, key=lambda item: item[1], reverse=True):
@@ -454,8 +464,8 @@ def render_metric_tiles(st, rows: list[dict[str, str]]) -> None:
 
 
 def render_penalty_breakdown(st, row: dict[str, str]) -> None:
-    score = int(row["posture_score"])
-    total_penalty = max(0, 100 - score)
+    score = float(row["posture_score"])
+    total_penalty = round(max(0.0, 100.0 - score),1)
     components = penalty_breakdown(row)
     max_component = max([value for _, value in components] + [1])
     html = [
@@ -476,7 +486,7 @@ def render_penalty_breakdown(st, row: dict[str, str]) -> None:
 
 
 def render_latest_feedback(st, row: dict[str, str]) -> None:
-    score = int(row["posture_score"])
+    score = float(row["posture_score"])
     color = score_color(score)
     components = sorted(penalty_breakdown(row), key=lambda item: item[1], reverse=True)
     top_label, top_penalty = components[0]
@@ -588,7 +598,7 @@ def render_score_trend_chart(st, rows: list[dict[str, str]]) -> None:
     points = []
     area_points = []
     for index, row in enumerate(ordered):
-        score = int(row["posture_score"])
+        score = float(row["posture_score"])
         x = pad_x + (plot_w * index / count if count else 0)
         y = pad_y + (100 - score) / 100 * plot_h
         points.append((x, y, score, row))
@@ -660,11 +670,11 @@ def render_session_timeline(st, rows: list[dict[str, str]]) -> None:
     html = ['<div class="panel"><div class="panel-title">세션별 변화 흐름</div><div class="timeline">']
     ordered = sorted_sessions(rows)
     for index, row in enumerate(ordered):
-        score = int(row["posture_score"])
+        score = float(row["posture_score"])
         color = score_color(score)
         delta = ""
         if index > 0:
-            previous = int(ordered[index - 1]["posture_score"])
+            previous = float(ordered[index - 1]["posture_score"])
             delta = f"{score - previous:+d}"
         html.append(
             f'<div class="timeline-card">'
@@ -734,7 +744,7 @@ def render_bar_list(st, values: dict[str, int | float], unit: str = "") -> None:
 def render_score_trend(st, rows: list[dict[str, str]]) -> None:
     html = ['<div class="panel">']
     for row in sorted_sessions(rows):
-        score = int(row["posture_score"])
+        score = float(row["posture_score"])
         color = score_color(score)
         html.append(
             f'<div style="margin:.65rem 0;">'
@@ -787,7 +797,7 @@ def dashboard_summary(rows: list[dict[str, str]]) -> dict[str, int | float]:
             "total_risks": 0,
             "improvement": 0,
         }
-    scores = numeric_values(rows, "posture_score")
+    scores = score_values(rows)
     total_risks = sum(sum(numeric_values(rows, key)) for key in RISK_COLUMNS)
     return {
         "session_count": len(rows),
@@ -1379,7 +1389,7 @@ def inject_design(st) -> None:
 def run_tests() -> None:
     assert classify_tooth(16)["region"] == "구치부"
     assert classify_tooth(31)["region"] == "전치부"
-    assert calculate_posture_score(6, 4, 3, 7, 8.0) == 74
+    assert calculate_posture_score(6, 4, 3, 7, 8.0) == 74.2
     assert score_grade(86) == "안정"
     print("All tests passed.")
 
@@ -1410,7 +1420,7 @@ def run_streamlit_app() -> None:
             st.info("아직 저장된 세션이 없습니다.")
         else:
             latest = sorted_sessions(rows)[-1]
-            latest_score = int(latest["posture_score"])
+            latest_score = float(latest["posture_score"])
             color = score_color(latest_score)
 
             render_score_gauge(st, latest)
@@ -1427,54 +1437,83 @@ def run_streamlit_app() -> None:
             render_insight_panel(st, rows)
 
     with tab_input:
+        
         st.subheader("새 실습 세션 기록")
         st.caption("자세 안정성 점수는 위험 이벤트와 평균 지속시간을 기준으로 자동 계산됩니다.")
-        with st.form("session_form"):
-            col1, col2, col3 = st.columns(3)
-            session_date = col1.date_input("실습 날짜", value=date.today())
-            tooth_number = col2.number_input("치아 번호(FDI)", min_value=11, max_value=48, value=16)
-            cavity_class = col3.selectbox("와동 급수", options=[1, 2, 3, 4, 5], format_func=cavity_label)
 
-            col4, col5 = st.columns(2)
-            duration_min = col4.number_input("실습 시간(분)", min_value=1, max_value=240, value=40)
-            avg_risk_duration_sec = col5.number_input(
-                "평균 위험 지속시간(초)", min_value=0.0, max_value=120.0, value=8.0, step=0.5
-            )
+        col1, col2, col3 = st.columns(3)
+        session_date = col1.date_input("실습 날짜", value=date.today())
+        tooth_number = col2.number_input("치아 번호(FDI)", min_value=11, max_value=48, value=16)
+        cavity_class = col3.selectbox(
+            "와동 급수",
+            options=[1, 2, 3, 4, 5],
+            format_func=cavity_label,
+        )
 
-            st.markdown("##### 위험 이벤트 횟수")
-            r1, r2, r3, r4 = st.columns(4)
-            neck_risk = r1.number_input("목 굴곡", min_value=0, value=5)
-            back_risk = r2.number_input("허리 굽힘", min_value=0, value=4)
-            shoulder_risk = r3.number_input("어깨 비대칭", min_value=0, value=3)
-            handpiece_deviation = r4.number_input("핸드피스 각도 이탈", min_value=0, value=5)
+        col4, col5 = st.columns(2)
+        duration_min = col4.number_input("실습 시간(분)", min_value=1, max_value=240, value=40)
+        avg_risk_duration_sec = col5.number_input(
+            "평균 위험 지속시간(초)",
+            min_value=0.0,
+            max_value=120.0,
+            value=8.0,
+            step=0.5,
+        )
 
-            calculated_score = calculate_posture_score(
-                int(neck_risk),
-                int(back_risk),
-                int(shoulder_risk),
-                int(handpiece_deviation),
-                float(avg_risk_duration_sec),
-            )
-            st.markdown(
-                f"""
-                <div class="panel">
-                    자동 계산 자세 안정성 점수<br>
-                    <strong style="font-size:1.8rem; color:{score_color(calculated_score)};">
-                        {calculated_score}점
-                    </strong>
-                    <span style="font-weight:700;">{score_grade(calculated_score)}</span>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-            st.caption(
-                "공식: 100 - 목 굴곡x1.5 - 허리 굽힘x1.5 - 어깨 비대칭x1.0 "
-                "- 핸드피스 각도 이탈x1.0 - 평균 위험 지속시간x0.1"
-            )
+        st.markdown("##### 위험 이벤트 횟수")
+        r1, r2, r3, r4 = st.columns(4)
+        neck_risk = r1.number_input("목 굴곡", min_value=0, value=5)
+        back_risk = r2.number_input("허리 굽힘", min_value=0, value=4)
+        shoulder_risk = r3.number_input("어깨 비대칭", min_value=0, value=3)
+        handpiece_deviation = r4.number_input("핸드피스 각도 이탈", min_value=0, value=5)
 
-            submitted = st.form_submit_button("세션 저장")
+        calculated_score = calculate_posture_score(
+            int(neck_risk),
+            int(back_risk),
+            int(shoulder_risk),
+            int(handpiece_deviation),
+            float(avg_risk_duration_sec),
+        )
 
-        if submitted:
+        score_color_value = score_color(calculated_score)
+        score_grade_value = score_grade(calculated_score)
+
+        st.markdown(
+            (
+                f'<div class="panel">'
+                f'<div style="font-size:1rem; font-weight:700;">자동 계산 자세 안정성 점수</div>'
+                f'<div style="display:flex; align-items:baseline; gap:0.45rem; margin-top:0.6rem;">'
+                f'<strong style="font-size:1.8rem; color:{score_color_value};">'
+                f'{format_score(calculated_score)}점'
+                f'</strong>'
+                f'<span style="font-size:1.1rem; font-weight:700; color:{score_color_value};">'
+                f'{score_grade_value}'
+                f'</span>'
+                f'</div>'
+                f'</div>'
+            ),
+            unsafe_allow_html=True,
+)
+        # st.markdown(
+        #     f"""
+        #     <div class="panel">
+        #         자동 계산 자세 안정성 점수<br>
+        #         <strong style="font-size:1.8rem; color:{score_color(calculated_score)};">
+        #             {format_score(calculated_score)}점
+        #         </strong>
+               
+        #         <span style="font-weight:700; color:{score_color(calculated_score)};">{score_grade(calculated_score)}</span>
+        #     </div>
+        #     """,
+        #     unsafe_allow_html=True,
+        # )
+
+        st.caption(
+            "공식: 100 - 목 굴곡x1.5 - 허리 굽힘x1.5 - 어깨 비대칭x1.0 "
+            "- 핸드피스 각도 이탈x1.0 - 평균 위험 지속시간x0.1"
+        )
+
+        if st.button("세션 저장"):
             try:
                 session = make_session(
                     session_date,
@@ -1488,10 +1527,11 @@ def run_streamlit_app() -> None:
                     int(handpiece_deviation),
                 )
                 save_session(session)
-                st.success("세션 기록이 저장되었습니다. 새로고침하면 대시보드에 반영됩니다.")
+                st.success("세션 기록이 저장되었습니다.")
                 st.json(asdict(session))
             except ValueError as error:
                 st.error(str(error))
+        
 
     with tab_records:
         st.subheader("누적 세션 기록")
